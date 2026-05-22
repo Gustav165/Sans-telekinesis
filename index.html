@@ -1,0 +1,205 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sans Gravity Control (Undertale Soul)</title>
+    <style>
+        body {
+            margin: 0;
+            background-color: #111;
+            color: white;
+            font-family: sans-serif;
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            justify-content: center;
+            min-height: 100vh;
+        }
+        #container {
+            position: relative;
+            width: 640px;
+            height: 480px;
+        }
+        /* Зеркально отражаем видео и холст для интуитивного управления */
+        video, canvas {
+            position: absolute;
+            top: 0;
+            left: 0;
+            width: 640px;
+            height: 480px;
+            transform: scaleX(-1); 
+            border-radius: 8px;
+        }
+        #status {
+            margin-bottom: 10px;
+            font-size: 18px;
+            color: #00ffff;
+        }
+    </style>
+
+    <!-- Подключаем MediaPipe Tasks Vision -->
+    <script src="https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8/wasm/vision_bundle.js" crossorigin="anonymous"></script>
+</head>
+<body>
+
+    <div id="status">Загрузка модели MediaPipe...</div>
+    <div id="container">
+        <video id="webcam" autoplay playsinline style="display: none;"></video>
+        <canvas id="output_canvas"></canvas>
+    </div>
+
+    <script>
+        const video = document.getElementById('webcam');
+        const canvas = document.getElementById('output_canvas');
+        const ctx = canvas.getContext('2d');
+        const statusDiv = document.getElementById('status');
+
+        let handLandmarker = undefined;
+        let lastVideoTime = -1;
+
+        // Настройки физики "Души"
+        const WIDTH = 640;
+        const HEIGHT = 480;
+        canvas.width = WIDTH;
+        canvas.height = HEIGHT;
+
+        let soulPos = { x: 320, y: 240 };
+        let soulVelocity = { x: 0, y: 0 };
+        let gravityDirection = { x: 0, y: 1 }; // [0, 1] - вниз по умолчанию
+
+        const GRAVITY_STRENGTH = 1.2; // Немного скорректировано под FPS браузера
+        const FRICTION = 0.95;
+        const BOUNCE = -0.5;
+
+        // Инициализация MediaPipe Hand Landmarker
+        async function initMediaPipe() {
+            const vision = await FilesetResolver.forVisionTasks(
+                "https://cdn.jsdelivr.net/npm/@mediapipe/tasks-vision@0.10.8/wasm"
+            );
+            handLandmarker = await HandLandmarker.createFromOptions(vision, {
+                baseOptions: {
+                    modelAssetPath: "https://storage.googleapis.com/mediapipe-models/hand_landmarker/hand_landmark_full/float16/latest/hand_landmark_full.task",
+                    delegate: "GPU"
+                },
+                runningMode: "VIDEO",
+                numHands: 1
+            });
+            statusDiv.innerText = "Модель загружена! Разрешите доступ к камере.";
+            startCamera();
+        }
+
+        // Запуск веб-камеры
+        function startCamera() {
+            navigator.mediaDevices.getUserMedia({ video: { width: 640, height: 480 } })
+                .then((stream) => {
+                    video.srcObject = stream;
+                    video.addEventListener('loadeddata', () => {
+                        statusDiv.innerText = "Гравитация активирована! Управляйте рукой.";
+                        requestAnimationFrame(renderLoop);
+                    });
+                })
+                .catch((err) => {
+                    statusDiv.innerText = "Ошибка доступа к камере: " + err;
+                });
+        }
+
+        // Основной игровой и графический цикл
+        function renderLoop() {
+            // Очищаем холст и рисуем кадр из видео
+            ctx.drawImage(video, 0, 0, WIDTH, HEIGHT);
+
+            // --- ДЕТЕКЦИЯ РУКИ ---
+            if (video.currentTime !== lastVideoTime) {
+                lastVideoTime = video.currentTime;
+                const startTimeMs = performance.now();
+                const results = handLandmarker.detectForVideo(video, startTimeMs);
+
+                if (results.landmarks && results.landmarks.length > 0) {
+                    const landmarks = results.landmarks[0];
+                    
+                    // Точка 0 - Запястье, Точка 9 - Основание среднего пальца
+                    const wrist = landmarks[0];
+                    const middleBase = landmarks[9];
+
+                    // Считаем вектор (инвертируем Y, так как в браузере Y идет вниз, как и в OpenCV)
+                    const dx = middleBase.x - wrist.x;
+                    const dy = -(middleBase.y - wrist.y);
+
+                    // Из-за CSS-отражения (scaleX(-1)) лево и право инвертируются, корректируем dx
+                    const correctedDx = -dx; 
+
+                    // Определяем доминирующее направление
+                    if (Math.abs(correctedDx) > Math.abs(dy)) {
+                        if (correctedDx > 0.05) {
+                            gravityDirection = { x: 1, y: 0 };  // Вправо
+                        } else if (correctedDx < -0.05) {
+                            gravityDirection = { x: -1, y: 0 }; // Влево
+                        }
+                    } else {
+                        if (dy > 0.05) {
+                            gravityDirection = { x: 0, y: -1 }; // Вверх
+                        } else if (dy < -0.05) {
+                            gravityDirection = { x: 0, y: 1 };  // Вниз
+                        }
+                    }
+                }
+            }
+
+            // --- ФИЗИКА ДУШИ ---
+            soulVelocity.x += gravityDirection.x * GRAVITY_STRENGTH;
+            soulVelocity.y += gravityDirection.y * GRAVITY_STRENGTH;
+
+            soulVelocity.x *= FRICTION;
+            soulVelocity.y *= FRICTION;
+
+            soulPos.x += soulVelocity.x;
+            soulPos.y += soulVelocity.y;
+
+            // Коллизии со стенами (границы экрана)
+            if (soulPos.x < 20) { soulPos.x = 20; soulVelocity.x *= BOUNCE; }
+            if (soulPos.x > WIDTH - 20) { soulPos.x = WIDTH - 20; soulVelocity.x *= BOUNCE; }
+            if (soulPos.y < 20) { soulPos.y = 20; soulVelocity.y *= BOUNCE; }
+            if (soulPos.y > HEIGHT - 20) { soulPos.y = HEIGHT - 20; soulVelocity.y *= BOUNCE; }
+
+            // --- ОТРИСОВКА ИНТЕРФЕЙСА ---
+            // Рисуем Душу (Красный круг)
+            ctx.beginPath();
+            ctx.arc(soulPos.x, soulPos.y, 15, 0, 2 * Math.PI);
+            ctx.fillStyle = "#ff0000";
+            ctx.fill();
+            ctx.closePath();
+
+            // Рисуем стрелку гравитации в углу (из-за отражения холста рисуем в "правом" углу, чтобы видеть в левом)
+            const arrowStartX = WIDTH - 50;
+            const arrowStartY = 50;
+            // Учитываем разворот по оси X для стрелки
+            const arrowEndX = arrowStartX - gravityDirection.x * 30; 
+            const arrowEndY = arrowStartY + gravityDirection.y * 30;
+
+            ctx.beginPath();
+            ctx.moveTo(arrowStartX, arrowStartY);
+            ctx.lineTo(arrowEndX, arrowEndY);
+            ctx.strokeStyle = "#ffff00";
+            ctx.lineWidth = 4;
+            ctx.stroke();
+            ctx.closePath();
+
+            // Текст (Разворачиваем контекст обратно, чтобы текст не был зеркальным)
+            ctx.save();
+            ctx.scale(-1, 1);
+            ctx.fillStyle = "#ffff00";
+            ctx.font = "16px sans-serif";
+            // Координаты инвертированы из-за scale(-1, 1)
+            ctx.fillText("GRAVITY", -80, 100); 
+            ctx.restore();
+
+            // Зацикливаем анимацию
+            requestAnimationFrame(renderLoop);
+        }
+
+        // Запуск
+        initMediaPipe();
+    </script>
+</body>
+</html>
