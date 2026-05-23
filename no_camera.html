@@ -38,6 +38,20 @@
             color: #555;
             letter-spacing: 2px;
             z-index: 20;
+            line-height: 1.5;
+        }
+
+        .audio-warn {
+            font-size: 14px;
+            color: #ff0000;
+            margin-top: 10px;
+            text-shadow: 0 0 8px #ff0000;
+            animation: pulse 1.5s infinite alternate;
+        }
+
+        @keyframes pulse {
+            0% { opacity: 0.6; }
+            100% { opacity: 1; }
         }
 
         /* Стилизация Санса */
@@ -154,7 +168,10 @@
 </head>
 <body>
 
-    <div class="hint">РЕЗКО ДВИГАЙ МЫШЬЮ, ЧТОБЫ ШВЫРЯТЬ ДУШУ ОБ СТЕНЫ</div>
+    <div class="hint" id="game-hint">
+        РЕЗКО ДВИГАЙ МЫШЬЮ, ЧТОБЫ ШВЫРЯТЬ ДУШУ ОБ СТЕНЫ
+        <div class="audio-warn" id="audio-notice">КЛИКНИ ПО САЙТУ, ЧТОБЫ ВКЛЮЧИТЬ ЗВУК</div>
+    </div>
 
     <div id="game-container">
         <div id="sans-container">
@@ -183,6 +200,7 @@
         const sansHand = document.getElementById('sans-hand');
         const badEye = document.getElementById('bad-eye');
         const sansContainer = document.getElementById('sans-container');
+        const audioNotice = document.getElementById('audio-notice');
 
         // Подгружаем аудиофайл stuck.wav
         const hitSound = new Audio('stuck.wav');
@@ -289,9 +307,22 @@
         function playHitSound() {
             hitSound.currentTime = 0; 
             hitSound.play().catch(err => {
-                console.log("Кликните по экрану, чтобы активировать звуки.");
+                console.log("Звук заблокирован до клика.");
             });
         }
+
+        // Активация аудио при первом клике по экрану
+        window.addEventListener('click', () => {
+            if (audioNotice) {
+                audioNotice.remove(); // Удаляем предупреждение про звук
+            }
+            
+            // Микро-проигрывание для разблокировки аудио-контекста в браузере
+            hitSound.play().then(() => {
+                hitSound.pause();
+                hitSound.currentTime = 0;
+            }).catch(err => console.log(err));
+        }, { once: true }); // Флаг { once: true } сам удалит этот слушатель после срабатывания
 
         // Основной цикл симуляции
         function update() {
