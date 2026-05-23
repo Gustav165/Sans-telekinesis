@@ -1,0 +1,345 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Sans Telekinesis Simulator</title>
+    <style>
+        body {
+            margin: 0;
+            padding: 0;
+            background-color: #000;
+            color: #fff;
+            font-family: 'Courier New', Courier, monospace;
+            overflow: hidden;
+            user-select: none;
+            display: flex;
+            justify-content: center;
+            align-items: center;
+            height: 100vh;
+        }
+
+        #game-container {
+            position: relative;
+            width: 100vw;
+            height: 100vh;
+            display: flex;
+            flex-direction: column;
+            justify-content: center;
+            align-items: center;
+        }
+
+        /* Инструкция */
+        .hint {
+            position: absolute;
+            top: 20px;
+            text-align: center;
+            font-size: 18px;
+            color: #555;
+            letter-spacing: 2px;
+            z-index: 20;
+        }
+
+        /* Стилизация Санса */
+        #sans-container {
+            position: relative;
+            width: 200px;
+            height: 250px;
+            transition: transform 0.05s ease-out;
+        }
+
+        .sans-head {
+            position: absolute;
+            width: 100px;
+            height: 80px;
+            background: #fff;
+            border-radius: 40px / 35px;
+            left: 50px;
+            top: 20px;
+            border: 5px solid #000;
+            box-shadow: inset -5px -5px 0 #ddd;
+        }
+
+        /* Глаза Санса */
+        .eye {
+            position: absolute;
+            width: 15px;
+            height: 20px;
+            background: #000;
+            border-radius: 50%;
+            top: 25px;
+        }
+        .eye.left { left: 25px; }
+        .eye.right { right: 25px; }
+
+        /* Тот самый сияющий глаз */
+        .bad-time-eye {
+            position: absolute;
+            width: 13px;
+            height: 13px;
+            border-radius: 50%;
+            top: 28px;
+            left: 26px;
+            background: #00f6ff;
+            box-shadow: 0 0 15px #00f6ff, 0 0 30px #00f6ff;
+            animation: flash 0.1s infinite alternate;
+            display: none;
+        }
+
+        @keyframes flash {
+            0% { background: #00f6ff; box-shadow: 0 0 15px #00f6ff; }
+            100% { background: #ffff00; box-shadow: 0 0 15px #ffff00; }
+        }
+
+        .sans-smile {
+            position: absolute;
+            width: 50px;
+            height: 15px;
+            border: 4px solid #000;
+            border-top: none;
+            border-radius: 0 0 25px 25px;
+            bottom: 15px;
+            left: 25px;
+            background: #fff;
+        }
+
+        /* Тело и куртка */
+        .sans-body {
+            position: absolute;
+            width: 120px;
+            height: 100px;
+            background: #0000d6;
+            border-radius: 20px;
+            bottom: 40px;
+            left: 40px;
+            border: 4px solid #fff;
+        }
+
+        /* Рука Санса */
+        .sans-hand {
+            position: absolute;
+            width: 50px;
+            height: 25px;
+            background: #fff;
+            border: 4px solid #000;
+            border-radius: 10px;
+            top: 140px;
+            left: 75px;
+            transform-origin: center center;
+            transition: transform 0.1s cubic-bezier(0.175, 0.885, 0.32, 1.275);
+        }
+
+        /* Душа игрока (Сердечко) */
+        #soul {
+            position: absolute;
+            width: 24px;
+            height: 24px;
+            background: #ff0000;
+            clip-path: url(#heart-path);
+            transform: translate(-50%, -50%);
+            pointer-events: none;
+            z-index: 10;
+            box-shadow: 0 0 10px #ff0000;
+            transition: background 0.2s, box-shadow 0.2s;
+        }
+
+        /* Синяя магия на сердце */
+        #soul.blue-magic {
+            background: #00f6ff;
+            box-shadow: 0 0 15px #00f6ff, 0 0 30px #00f6ff;
+        }
+
+        svg { position: absolute; width: 0; height: 0; }
+    </style>
+</head>
+<body>
+
+    <div class="hint">РЕЗКО ДВИГАЙ МЫШЬЮ, ЧТОБЫ ШВЫРЯТЬ ДУШУ ОБ СТЕНЫ</div>
+
+    <div id="game-container">
+        <div id="sans-container">
+            <div class="sans-head">
+                <div class="eye left"><div class="bad-time-eye" id="bad-eye"></div></div>
+                <div class="eye right"></div>
+                <div class="sans-smile"></div>
+            </div>
+            <div class="sans-body"></div>
+            <div class="sans-hand" id="sans-hand"></div>
+        </div>
+
+        <div id="soul"></div>
+    </div>
+
+    <svg>
+        <defs>
+            <clipPath id="heart-path" clipPathUnits="objectBoundingBox">
+                <path d="M0.5,0.25 C0.5,0.25 0.28,-0.1 0,0.25 C0,0.6 0.5,1 0.5,1 C0.5,1 1,0.6 1,0.25 C1,-0.1 0.5,0.25 0.5,0.25 Z"/>
+            </clipPath>
+        </defs>
+    </svg>
+
+    <script>
+        const soul = document.getElementById('soul');
+        const sansHand = document.getElementById('sans-hand');
+        const badEye = document.getElementById('bad-eye');
+        const sansContainer = document.getElementById('sans-container');
+
+        // Подгружаем аудиофайл stuck.wav
+        const hitSound = new Audio('stuck.wav');
+        hitSound.volume = 0.3; // Уменьшили громкость до 30%
+
+        // Размеры экрана
+        let width = window.innerWidth;
+        let height = window.innerHeight;
+
+        // Физика души
+        let soulX = width / 2;
+        let soulY = height * 0.7;
+        let velocityX = 0;
+        let velocityY = 0;
+        
+        // --- НАСТРОЙКИ СИЛЫ ---
+        const GRAVITY_FORCE = 1.5; 
+        const THROW_IMPULSE = 45; 
+        const MIN_HIT_VELOCITY = 2; // Минимальная скорость для воспроизведения звука
+
+        let gravityX = 0;
+        let gravityY = GRAVITY_FORCE; // По умолчанию падает вниз
+
+        // Трекинг мыши
+        let lastMouseX = width / 2;
+        let lastMouseY = height / 4;
+        let magicTimeout = null;
+
+        window.addEventListener('resize', () => {
+            width = window.innerWidth;
+            height = window.innerHeight;
+        });
+
+        window.addEventListener('mousemove', (e) => {
+            let mouseX = e.clientX;
+            let mouseY = e.clientY;
+
+            let speedX = mouseX - lastMouseX;
+            let speedY = mouseY - lastMouseY;
+
+            const THRESHOLD = 25; 
+
+            if (Math.abs(speedX) > THRESHOLD || Math.abs(speedY) > THRESHOLD) {
+                if (Math.abs(speedX) > Math.abs(speedY)) {
+                    if (speedX > 0) triggerTelekinesis('RIGHT', THROW_IMPULSE);
+                    else triggerTelekinesis('LEFT', THROW_IMPULSE);
+                } else {
+                    if (speedY > 0) triggerTelekinesis('DOWN', THROW_IMPULSE);
+                    else triggerTelekinesis('UP', THROW_IMPULSE);
+                }
+            }
+
+            lastMouseX = mouseX;
+            lastMouseY = mouseY;
+        });
+
+        function triggerTelekinesis(direction, impulse) {
+            badEye.style.display = 'block';
+            soul.classList.add('blue-magic');
+
+            velocityX = 0;
+            velocityY = 0;
+
+            switch (direction) {
+                case 'UP':
+                    gravityX = 0;
+                    gravityY = -GRAVITY_FORCE;
+                    velocityY = -impulse;
+                    sansHand.style.transform = 'translateY(-40px) rotate(-90deg) scale(1.4)';
+                    sansContainer.style.transform = 'translateY(-15px)';
+                    break;
+                case 'DOWN':
+                    gravityX = 0;
+                    gravityY = GRAVITY_FORCE;
+                    velocityY = impulse;
+                    sansHand.style.transform = 'translateY(40px) rotate(90deg) scale(1.4)';
+                    sansContainer.style.transform = 'translateY(15px)';
+                    break;
+                case 'LEFT':
+                    gravityX = -GRAVITY_FORCE;
+                    gravityY = 0;
+                    velocityX = -impulse;
+                    sansHand.style.transform = 'translateX(-40px) rotate(180deg) scale(1.4)';
+                    sansContainer.style.transform = 'translateX(-15px)';
+                    break;
+                case 'RIGHT':
+                    gravityX = GRAVITY_FORCE;
+                    gravityY = 0;
+                    velocityX = impulse;
+                    sansHand.style.transform = 'translateX(40px) rotate(0deg) scale(1.4)';
+                    sansContainer.style.transform = 'translateX(15px)';
+                    break;
+            }
+
+            clearTimeout(magicTimeout);
+            magicTimeout = setTimeout(() => {
+                badEye.style.display = 'none';
+                soul.classList.remove('blue-magic');
+                sansHand.style.transform = 'rotate(0deg) scale(1)';
+                sansContainer.style.transform = 'translate(0px, 0px)';
+            }, 350);
+        }
+
+        function playHitSound() {
+            hitSound.currentTime = 0; 
+            hitSound.play().catch(err => {
+                console.log("Кликните по экрану, чтобы активировать звуки.");
+            });
+        }
+
+        // Основной цикл симуляции
+        function update() {
+            velocityX += gravityX;
+            velocityY += gravityY;
+
+            soulX += velocityX;
+            soulY += velocityY;
+
+            const radius = 12; 
+
+            // Проверка ударов о стены с защитой от дублирования звука
+            if (soulX < radius) {
+                soulX = radius;
+                if (velocityX < 0) { 
+                    if (Math.abs(velocityX) > MIN_HIT_VELOCITY) playHitSound(); 
+                    velocityX = 0; 
+                }
+            }
+            if (soulX > width - radius) {
+                soulX = width - radius;
+                if (velocityX > 0) { 
+                    if (Math.abs(velocityX) > MIN_HIT_VELOCITY) playHitSound(); 
+                    velocityX = 0; 
+                }
+            }
+            if (soulY < radius) {
+                soulY = radius;
+                if (velocityY < 0) { 
+                    if (Math.abs(velocityY) > MIN_HIT_VELOCITY) playHitSound(); 
+                    velocityY = 0; 
+                }
+            }
+            if (soulY > height - radius) {
+                soulY = height - radius;
+                if (velocityY > 0) { 
+                    if (Math.abs(velocityY) > MIN_HIT_VELOCITY) playHitSound(); 
+                    velocityY = 0; 
+                }
+            }
+
+            soul.style.left = `${soulX}px`;
+            soul.style.top = `${soulY}px`;
+
+            requestAnimationFrame(update);
+        }
+
+        update();
+    </script>
+</body>
+</html>
